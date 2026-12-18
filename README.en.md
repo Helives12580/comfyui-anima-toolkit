@@ -4,7 +4,11 @@
 
 A ComfyUI custom-node pack and local toolbox for LoRAs, prompts, reference images and generated outputs. Built for Anima workflows, with other model families supported by individual tools. It manages inference workflows; it does not train LoRAs.
 
-Current release: **2.38.0**. By 时运Toki. The combined distribution including MOSS Layout Studio is GPL-3.0; original MIT grants remain valid. See [licensing](licenses/README.md). QQ community: **758086740**.
+Current release: **2.39.0**. By 时运Toki. The combined distribution including MOSS Layout Studio is GPL-3.0; original MIT grants remain valid. See [licensing](licenses/README.md). QQ community: **758086740**.
+
+## What's new in 2.39.0
+
+Use the sidebar, keys 1–6 and Ctrl/Cmd + K to navigate and search. Drag LoRA weights, hide disabled entries and paste tags between workflows in Source. Use More → Copy enabled to transfer active tags only. Plain text disables tags only when both weights are zero. Original disabled weights require clipboard metadata.
 
 ## What's new in 2.38.0
 

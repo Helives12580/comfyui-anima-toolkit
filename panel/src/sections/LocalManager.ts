@@ -1094,6 +1094,8 @@ function renderGridFileItem(f: LocalLoraFile, state: ReturnType<typeof useLocalM
     ${chk}
     <div class="local-grid-overlay">
       ${localStatusDot(f)}
+      <div class="studio-actions">${cardTools((state.modelCategories[stripExt(f.name)] || []).includes('收藏'))}</div>
+
     </div>
     <div class="local-grid-body">
       <div class="local-grid-name" title="${escAttr(label)}">${highlightText(label, query)}</div>
@@ -1477,6 +1479,11 @@ function renderSidebarList(state: ReturnType<typeof useLocalModelStore.getState>
     }
   }
 
+  const count = $$('localScanStats')
+  if (count) {
+    count.textContent = files.length === state.files.length ? String(files.length) : files.length+' / '+state.files.length
+    count.title = t('lora.local.totalNotice', { count: state.files.length })
+  }
   switch (state.sortKey) {
     case 'name': files.sort((a, b) => a.name.localeCompare(b.name)); break
     case 'size': files.sort((a, b) => b.size - a.size); break
@@ -2009,8 +2016,7 @@ function renderTagFreq(tags: TagFreq[]) {
 }
 
 function updateStats(state: ReturnType<typeof useLocalModelStore.getState>) {
-  const el = $$('localScanStats')
-  if (el) el.textContent = t('lora.local.totalNotice', { count: state.files.length })
+
   const gridStats = $$('localGridStats')
   if (gridStats) gridStats.textContent = t('lora.local.total', { count: state.files.length })
   const fc = $$('statFileCount')
@@ -2453,6 +2459,7 @@ function bindLocalEvents() {
   })
 
   $$('sectionLocal')?.addEventListener('click', async (e) => {
+    if ((e.target as Element).closest('.studio-actions [data-tool]')) return cardAction(e)
     const target = e.target as HTMLElement
 
     if (target.closest('.local-detail-close')) {
@@ -2843,4 +2850,59 @@ function fmtSize(bytes: number): string {
 
 function trunc(s: string, n: number): string {
   return s.length > n ? s.slice(0, n) + '…' : s
+}
+
+const cardLabel = (zh: string, en: string) => getLocale() === 'en' ? en : zh
+function cardTools(saved: boolean) {
+  return [
+    ['copy','copy',cardLabel('复制触发词','Copy trigger words')],
+    ['send', 'send', cardLabel('加入工作流 · 发送至 TK 接收桥', 'Send to TK workflow bridge')],
+    ['edit', 'edit3', cardLabel('编辑详情', 'Edit details')],
+    ['save','star',saved ? cardLabel('取消收藏','Unfavorite') : cardLabel('收藏','Favorite')]
+  ].map(([action,glyph,title]) => '<button type="button" data-tool="'+action+'" title="'+title+'" aria-label="'+title+'" '+(action==='save'?'aria-pressed="'+saved+'"':'')+'>'+icon(glyph,15)+'</button>').join('')
+}
+
+// Keep successive clicks together across the node's 5 s bridge polling interval.
+const pendingTags = new Map<string, { tag:string, words:string[], at:number }>()
+let sending = Promise.resolve()
+function cardAction(event: MouseEvent) {
+  const button=(event.target as HTMLElement).closest<HTMLElement>('[data-tool]')
+  const name=button?.closest<HTMLElement>('.local-grid-card')?.dataset.name
+  if(!button || !name) return
+  event.stopPropagation()
+  const state=useLocalModelStore.getState()
+  const key=stripExt(name)
+  if(button.dataset.tool==='edit') return openLocalDetail(name)
+  if(button.dataset.tool==='save') {
+    const cats=state.modelCategories[key] || []
+    if(!state.categories.includes('收藏')) state.addCategory('收藏')
+    state.setModelCategories(name,cats.includes('收藏') ? cats.filter(c=>c!=='收藏') : [...cats,'收藏'])
+    state.saveToCache()
+    renderLocalView()
+    return
+  }
+  const file=state.files.find(f=>f.name===name)
+  if (button.dataset.tool==='copy') {
+    const words=file?.matchData?.trainedWords?.join(', ')
+    if (words) copyText(words,button)
+    else showToast(cardLabel('暂无触发词','No trigger words'))
+    return
+  }
+  const tag='<lora:'+key+':'+(state.promptWeights?.[name]??1).toFixed(2)+'>'
+  sending=sending.then(async()=>{
+    const at=Date.now()
+    for(const [k,v] of pendingTags) if(at-v.at>5500) pendingTags.delete(k)
+    pendingTags.set(key,{tag,words:file?.matchData?.trainedWords||[],at})
+    try {
+      const response=await fetch('/anima/bridge/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        loras:[...pendingTags.values()].map(v=>v.tag).join(' '),updatedAt:at,
+        lora_list:[...pendingTags].map(([name,v])=>({name,trigger_words:v.words}))
+      }),signal:AbortSignal.timeout(5000)})
+      if(!response.ok || !(await response.json()).ok) throw new Error()
+      showToast(cardLabel('已发至接收桥，等待 TK 节点读取','Sent to bridge, awaiting TK node'))
+    } catch {
+      pendingTags.delete(key)
+      showToast(cardLabel('接收桥不可用，请手动复制标签','Bridge unavailable. Copy the tag manually.'))
+    }
+  })
 }

@@ -10,6 +10,7 @@ import './styles/outputs-workspace.css'
 import './styles/toolkit-themes.css'
 import './styles/toolbox-collection.css'
 import './styles/release-notes.css'
+import './styles/studio.css'
 import { initReleaseNotes } from './services/releaseNotes'
 import { initToolkitTheme, mountToolkitThemeSelector } from './services/toolkitTheme'
 import { initToolboxMenu } from './services/toolboxMenu'
@@ -178,7 +179,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const disposeTheme = initToolkitTheme()
   const themeHost = document.getElementById('toolkitThemeControl')
   const themeControl = themeHost ? mountToolkitThemeSelector(themeHost, { compact: true }) : null
-  const disposeMenu = initToolboxMenu()
+  let disposeMenu: () => void = () => {}
   window.addEventListener('pagehide', event => {
     if (event.persisted) return
     disposeTheme()
@@ -201,6 +202,7 @@ document.addEventListener('DOMContentLoaded', () => {
   bindArtistEvents()
   initOutputs()
   initCommandPalette()
+  disposeMenu = initToolboxMenu()
   const disposeReleaseNotes = initReleaseNotes()
   window.addEventListener('pagehide', event => { if (!event.persisted) disposeReleaseNotes() })
 })

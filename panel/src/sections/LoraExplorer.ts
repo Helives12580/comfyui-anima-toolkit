@@ -197,6 +197,16 @@ function currentParams(): ModelFetchParams {
 
 export async function initLoraExplorer() {
   bindGridRefreshEvents()
+  document.getElementById('sectionLora')?.addEventListener('click', event => {
+    const button = (event.target as Element).closest<HTMLElement>('[data-studio-fetch]')
+    if (!button || useModelStore.getState().loading) return
+    if (button.dataset.studioFetch === 'hot') {
+      const sort = document.getElementById('sortSelect') as HTMLSelectElement
+      sort.value = 'Most Downloaded'
+      useModelStore.getState().setSort('Most Downloaded')
+    }
+    resetAndFetch()
+  })
   initFavorites()
   initPromptDB() // Initialize IndexedDB prompt library
 
@@ -672,7 +682,7 @@ function emptyStateHtml(store: ReturnType<typeof useModelStore.getState>): strin
   // ① 远程就没有数据
   if (b.remote === 0) {
     if (store.page === 0 && !store.loading) {
-      return `<div class="big">${icon('package', 28)}</div><p>${t('lora.emptyStart')}</p>`
+      return `<div class="big">${icon('package', 28)}</div><p>${t('lora.emptyStart')}</p><button type="button" class="btn" data-studio-fetch="hot">${getLocale() === 'en' ? 'Fetch popular LoRAs' : '立即抓取热门 LoRA'}</button>`
     }
     const conds = [store.remoteQuery ? t('lora.filter.query', { name: esc(store.remoteQuery) }) : '', store.filterBaseModel ? t('lora.filter.base', { name: esc(store.filterBaseModel) }) : '', store.remoteTags.length ? t('lora.filter.tags', { name: esc(store.remoteTags.join(',')) }) : ''].filter(Boolean).join(' · ')
     return `<div class="big">${icon('search', 28)}</div><p>${t('lora.noCivitaiResults')}</p><p class="sub">${t('lora.currentFilters')}${conds || t('lora.none')}</p>` +
@@ -702,6 +712,7 @@ function renderGrid(append = false) {
   // 顶部错误态（401/403/429/0）：先于网格渲染，保证即使列表为空也可见且可重试
   renderErrorBanner(store)
   const list = store.getFiltered()
+  setText('studioResultCount', String(list.length))
 
   if (list.length === 0) {
     if (gridVirtual) { gridVirtual.destroy(); gridVirtual = null }

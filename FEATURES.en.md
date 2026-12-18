@@ -1,5 +1,9 @@
 # Feature summary
 
+## 2.39.0
+
+Use the sidebar, keys 1–6 and Ctrl/Cmd + K to navigate and search. Drag LoRA weights, hide disabled entries and paste tags between workflows in Source. Use More → Copy enabled to transfer active tags only.
+
 [English quick start](README.en.md) | [Full Chinese manual](https://github.com/Ararararararaki/comfyui-anima-toolkit/blob/main/docs/FEATURES.md)
 
 Choose **Settings → Language / 语言 → English** in the toolbox. The choice is saved and the page reloads. Version 2.36.0 extends the setting to workflow-node labels and major dialogs. Save the workflow, then refresh the ComfyUI page. Saved user content and external service responses are kept as written. [Coverage and compatibility](docs/FEATURES.md#2360工作流节点语言切换).

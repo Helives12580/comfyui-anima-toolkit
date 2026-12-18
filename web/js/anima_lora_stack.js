@@ -65,6 +65,7 @@ function weightControl(label, read, write, icon) {
     if (scrub && !Object.is(read(), scrub.original)) scrub = null;
     if (!scrub && !editing) {
       const value = read().toFixed(2);
+      input.style.setProperty("--fill", Math.min(100, Math.abs(read()) * 100) + "%");
       if (input.value !== value) input.value = value;
     }
   };
@@ -93,15 +94,12 @@ function weightControl(label, read, write, icon) {
       apply(read() + (event.key === "ArrowUp" ? STEP : -STEP), true);
     }
   };
-  const makeStep = direction => {
-    const label = direction > 0 ? uiText("提高权重", "Increase strength") : uiText("降低权重", "Decrease strength");
-    const control = button("weight-step", label, icon(direction > 0 ? "plus" : "minus", 12));
-    control.title = label + uiText(" · 单击 0.05，横拖连续调整", " · Click for 0.05, drag horizontally to scrub");
+  const bindScrub = (control, direction) => {
     control.onpointerdown = event => {
       if (event.button !== 0 || scrub || !event.isPrimary) return;
       event.preventDefault();
       event.stopPropagation();
-      control.focus({ preventScroll: true }); // commits a pending edit before the new adjustment
+      if (direction) control.focus({ preventScroll: true }); // commits a pending edit before the new adjustment
       const original = read();
       control.setPointerCapture(event.pointerId);
       scrub = { id: event.pointerId, x: event.clientX, original, moved: false, value: original };
@@ -113,11 +111,13 @@ function weightControl(label, read, write, icon) {
       if (!scrub.moved) return;
       scrub.value = Math.min(LORA_WEIGHT_MAX, Math.max(LORA_WEIGHT_MIN, scrub.original + Math.round(delta / 4) * STEP));
       input.value = scrub.value.toFixed(2);
+      input.style.setProperty("--fill", Math.min(100, Math.abs(scrub.value)*100) + "%");
     };
     control.onpointerup = event => {
       if (scrub?.id !== event.pointerId) return;
       const { moved, value, original } = scrub;
       scrub = null;
+      if (!direction && !moved) { input.focus(); input.select(); return; }
       if (Object.is(original, read())) apply(moved ? value : original + direction * STEP, true);
       else sync();
     };
@@ -126,6 +126,13 @@ function weightControl(label, read, write, icon) {
       scrub = null; sync();
     };
     control.onpointercancel = control.onlostpointercapture = cancel;
+  };
+  bindScrub(input, 0);
+  const makeStep = direction => {
+    const label = direction > 0 ? uiText("提高权重", "Increase strength") : uiText("降低权重", "Decrease strength");
+    const control = button("weight-step", label, icon(direction > 0 ? "plus" : "minus", 12));
+    control.title = label + uiText(" · 单击 0.05，横拖连续调整", " · Click for 0.05, drag horizontally to scrub");
+    bindScrub(control, direction);
     control.onclick = event => {
       event.stopPropagation();
       if (event.detail === 0) apply(read() + direction * STEP, true); // keyboard or assistive technology
@@ -184,7 +191,9 @@ export class LoraStackView {
     let cursor = this.empty.nextElementSibling;
     const previous = this.rows;
     this.rows = next;
-    for (const [key, state] of next) {
+    const order = [...next];
+    if (this.browser) order.sort((a, b) => Number(!!a[1].entry.disabled) - Number(!!b[1].entry.disabled));
+    for (const [key, state] of order) {
       if (state.el !== cursor) this.root.insertBefore(state.el, cursor);
       if (!previous.has(key)) this.previews.observe(state.el);
       cursor = state.el.nextElementSibling;
@@ -347,7 +356,16 @@ export function mountLoraNodePanel(root, { icon, actions, nodeName, onLibrary })
   const edit = button("tk-lora-tool", uiText("编辑", "Edit"), icon("edit", 13), true);
   const copy = button("tk-lora-tool", uiText("复制", "Copy"), icon("clipboard", 13), true);
   const words = element("div", "tk-lora-detail-words");
-  wordsTop.append(wordsLabel, copy, edit);
+  const expand = button("tk-lora-tool", uiText("展开触发词", "Expand triggers"), icon("plus", 13));
+  expand.setAttribute("aria-expanded", "false");
+  expand.onclick = () => {
+    const open = words.classList.toggle("expanded");
+    expand.setAttribute("aria-expanded", String(open));
+    expand.title = open ? uiText("收起触发词", "Collapse triggers") : uiText("展开触发词", "Expand triggers");
+    expand.setAttribute("aria-label", expand.title);
+    expand.innerHTML = icon(open ? "minus" : "plus", 13);
+  };
+  wordsTop.append(wordsLabel, expand, copy, edit);
   detail.append(hero, clipLine, wordsTop, words);
   root.append(header, list, detail);
   let output = null;

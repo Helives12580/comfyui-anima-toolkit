@@ -20,6 +20,7 @@ function buildCommands(): Command[] {
     { id: 'lora', label: t('shell.loraTitle'), hint: t('shell.commandLoraHint'), iconName: 'package', run: () => switchSectionSafe('lora') },
     { id: 'artist', label: t('shell.artistTitle'), hint: t('shell.commandArtistHint'), iconName: 'brush', run: () => switchSectionSafe('artist') },
     { id: 'prompt', label: t('shell.promptTitle'), hint: t('shell.commandPromptHint'), iconName: 'book', run: () => switchSectionSafe('prompt') },
+    { id: 'clothing', label: document.querySelector<HTMLElement>('[data-section="clothing"]')!.title, hint: '4', iconName: 'shirt', run: () => switchSectionSafe('clothing') },
     { id: 'prompt-freq', label: t('shell.imageAnalysis'), hint: t('shell.commandImageHint'), iconName: 'image', run: () => switchSectionSafe('prompt-freq') },
     { id: 'outputs', label: t('shell.commandOutputs'), hint: t('shell.commandOutputsHint'), iconName: 'grid', run: () => switchSectionSafe('outputs') },
     { id: 'settings', label: t('shell.openSettings'), hint: t('shell.commandSettingsHint'), iconName: 'settings', run: () => document.getElementById('settingsBtn')?.click() },
@@ -127,6 +128,30 @@ function renderCommands(el: HTMLElement, query: string) {
   const cmds = buildCommands().filter(c =>
     !q || c.label.toLowerCase().includes(q) || c.hint.toLowerCase().includes(q) || c.id.toLowerCase().includes(q)
   )
+  if (q) {
+    const fields: Record<string,string> = {
+      local:'localSearch', outputs:'outputsSearch', prompt:'promptSearch',
+      clothing:'clothingSearch', artist:'artistSearch', lora:'searchInput'
+    }
+    const commands=buildCommands()
+    for(const [id,inputId] of Object.entries(fields)) {
+      const section=commands.find(c=>c.id===id)
+      if (!section || !document.getElementById(inputId)) continue
+      cmds.push({
+        id:'search-'+id, iconName:'search', label:section.label+' · '+query,
+        hint:id==='lora'?'Civitai ↗':'↵',
+        run() {
+          section.run()
+          const input = document.getElementById(inputId) as HTMLInputElement
+          input.value=query
+          input.dispatchEvent(new Event('input',{bubbles:true}))
+          input.focus()
+        }
+      })
+    }
+  }
+
+
   if (!cmds.length) {
     listEl.innerHTML = `<div class="cmdk-empty">${esc(t('shell.commandEmpty'))}</div>`
     return

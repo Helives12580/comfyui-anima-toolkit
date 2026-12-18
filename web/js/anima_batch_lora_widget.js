@@ -191,6 +191,8 @@ window.addEventListener("pagehide", () => loraImageNodes.clear(), { once: true }
         const restoreFromWidget = function (ui) {
           if (!ui || !ui.listEl || ui._disposed) return;
           const v = (ui.loraWidget && ui.loraWidget.value) || "";
+          ui._restoreDisplay?.();
+          ui._syncVisibility?.();
           if (ui.update(v)) {
             ui._pushTriggerWords();
             ui._autoFetchTriggerWords();
@@ -688,7 +690,95 @@ window.addEventListener("pagehide", () => loraImageNodes.clear(), { once: true }
     }
 
     // ── 解析 <lora:name:weight>（并合并 node.properties 里保留的禁用项） ──
+    // Saved state belongs to an occurrence in this node, never to a filename globally.
+    _sourceRows(text, saved) {
+      return LoRASyntax.parse(text).map((item, i) => {
+        const row = saved?.[i];
+        const off = item.weight === 0 && item.clipWeight === 0;
+        if (!off) return item;
+        if (row && row.name === item.name && typeof row.disabled === "boolean" &&
+            Number.isFinite(row.weight) && Number.isFinite(row.clipWeight) &&
+            (row.disabled || (row.weight === 0 && row.clipWeight === 0))) {
+          return { ...item, weight: row.weight, clipWeight: row.clipWeight, disabled: row.disabled };
+        }
+        return { ...item, disabled: true };
+      });
+    }
+
+    _importSource(text, start, end, snapshot) {
+      const rows = this._sourceRows(text);
+      if (!rows.length) return;
+      const before = LoRASyntax.parse(text.slice(0, start)).length;
+      const after = LoRASyntax.parse(text.slice(end)).length;
+      const pasted = text.slice(start, end);
+      const incoming = this._sourceRows(pasted, snapshot?.text === pasted && Array.isArray(snapshot.rows) ? snapshot.rows : null);
+      const previous = this.loras;
+      this.loras = rows.map((item, i) => {
+        const prior = i < before ? previous[i] : i >= rows.length - after ? previous[previous.length - (rows.length - i)] : null;
+        if (prior?.name === item.name) return prior;
+        const source = incoming[i - before];
+        return source?.name === item.name ? source : item;
+      });
+      this._disabledChoices.clear();
+      this.node.properties.tkLoraRows = [];
+      this.node.properties.tkLoraFromPaste = true;
+      this._persistDisabled();
+      this._render(this.listEl);
+      this._pushTriggerWords();
+      this._autoFetchTriggerWords();
+      const count = this.loras.filter(row => !row.disabled).length;
+      showToast(uiText("按源码启用 ", "Enabled from source: ") + count + " / " + this.loras.length);
+    }
+
+    _bindSourceClipboard() {
+      const mime = "application/x-tk-lora-state";
+      const owns = el => el?.tagName === "TEXTAREA" && (el === this._loraInputElement ||
+        el === this.loraWidget.inputEl || el === this.loraWidget.element ||
+        this.loraWidget.element?.contains?.(el) ||
+        (this.node.properties?.tkShowSource && el.closest("[node-id]")?.getAttribute("node-id") === String(this.node.id)
+          && this.node.graph === app.canvas.graph));
+      const options = { capture: true, signal: this._lifetime.signal };
+      document.addEventListener("copy", event => {
+        const el = event.target;
+        if (!owns(el) || !event.clipboardData) return;
+        const text = el.value.slice(el.selectionStart, el.selectionEnd);
+        const parsed = LoRASyntax.parse(text);
+        if (!parsed.length) return;
+        const offset = LoRASyntax.parse(el.value.slice(0, el.selectionStart)).length;
+        const rows = this.loras.slice(offset, offset + parsed.length).map(({name, weight, clipWeight, disabled}) =>
+          ({name, weight, clipWeight: clipWeight ?? weight, disabled: !!disabled}));
+        if (!parsed.every((item, i) => item.name === rows[i]?.name)) return;
+        event.clipboardData.setData("text/plain", text);
+        event.clipboardData.setData(mime, JSON.stringify({ text, rows }));
+        event.preventDefault();
+      }, options);
+      document.addEventListener("paste", event => {
+        const el = event.target;
+        if (!owns(el) || !event.clipboardData) return;
+        const text = event.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n");
+        if (!LoRASyntax.parse(text).length) return;
+        let snapshot;
+        try { snapshot = JSON.parse(event.clipboardData.getData(mime) || "null"); } catch { /* plain text */ }
+        const start = el.selectionStart;
+        const value = el.value.slice(0, start) + text + el.value.slice(el.selectionEnd);
+        // The browser performs the insertion, preserving caret, selection and native undo.
+        const apply = ev => {
+          if (ev.target !== el || el.value !== value) return;
+          document.removeEventListener("input", apply, true);
+          this._importSource(value, start, start + text.length, snapshot);
+        };
+        document.addEventListener("input", apply, options);
+        setTimeout(() => document.removeEventListener("input", apply, true), 0);
+      }, options);
+    }
+
+
     _parse(text) {
+      const saved = this.node?.properties?.tkLoraRows;
+      if (Array.isArray(saved)) {
+        this._ensureMeta();
+        return this._sourceRows(text, saved);
+      }
       let disabledMap = this.node?.properties?.animaLoraDisabled;
       if (!disabledMap) {
         try { disabledMap = JSON.parse(localStorage.getItem("anima_lora_disabled") || "{}"); }
@@ -708,6 +798,11 @@ window.addEventListener("pagehide", () => loraImageNodes.clear(), { once: true }
       const disabledMap = LoRASyntax.disabledMap(this.loras);
       if (!this.node.properties) this.node.properties = {};
       this.node.properties.animaLoraDisabled = disabledMap;
+      if (this._metaLoaded || Array.isArray(this.node.properties.tkLoraRows)) {
+        this.node.properties.tkLoraRows = this.loras.map(({name, weight, clipWeight, disabled}) =>
+          ({name, weight, clipWeight: clipWeight ?? weight, disabled: !!disabled}));
+      }
+      if (this.node.properties.tkLoraFromPaste) return;
       try { localStorage.setItem("anima_lora_disabled", JSON.stringify(disabledMap)); } catch { /* optional mirror */ }
     }
 
@@ -900,7 +995,7 @@ window.addEventListener("pagehide", () => loraImageNodes.clear(), { once: true }
         }),
         toggle: (i, entry) => this._changeLora(i, entry, row => {
           row.disabled = !row.disabled;
-          this._saveLoraPref(row.name, row.disabled);
+          if (!this.node.properties?.tkLoraFromPaste) this._saveLoraPref(row.name, row.disabled);
           return true;
         }),
         remove: (i, entry) => this._changeLora(i, entry, () => { this.loras.splice(i, 1); return true; }),
@@ -1168,7 +1263,67 @@ window.addEventListener("pagehide", () => loraImageNodes.clear(), { once: true }
       twToggle.append(twCheck, twState);
       this._twCheckEl = twCheck;
       this._twStatusEl = twState;
-      toolbar.append(verifyBtn, extractBtn, copyAllTwBtn, browseBtn, groupsBtn, clearBtn, panelBtn, updateBtn, twToggle);
+      browseBtn.textContent = uiText("+ 添加 LoRA", "+ Add LoRA");
+      panelBtn.textContent = uiText("管理面板", "Toolkit");
+      const source = this._btn(uiText("<> 源码", "<> Source"), "btn-source");
+      const filter = this._btn("", "btn-off");
+      const tools = this._btn("···", "btn-tools", uiText("更多工具", "More tools"));
+      const extras = document.createElement("div");
+      extras.className = "toolbar tk-extra-tools";
+      extras.hidden = true;
+      const copyEnabled = this._btn(uiText("复制启用标签", "Copy enabled"), "btn-copy-enabled");
+      copyEnabled.onclick = async () => {
+        const rows = this.loras.filter(row => !row.disabled);
+        if (!rows.length) return showToast(uiText("没有启用的 LoRA", "No enabled LoRAs"));
+        try {
+          await navigator.clipboard.writeText(LoRASyntax.serialize(rows));
+          showToast(uiText("已复制启用标签 ", "Copied enabled tags: ") + rows.length);
+        } catch { showToast(uiText("无法访问剪贴板，请在源码框复制", "Clipboard unavailable. Copy from Source.")); }
+      };
+      this._bindSourceClipboard();
+      extras.append(copyEnabled, verifyBtn, extractBtn, copyAllTwBtn, groupsBtn, updateBtn, twToggle, clearBtn);
+      tools.onclick = () => {
+        extras.hidden = !extras.hidden;
+        tools.setAttribute("aria-expanded", String(!extras.hidden));
+      };
+      toolbar.append(browseBtn, panelBtn, source, filter, tools);
+      this.node.properties ||= {};
+      const syntax = this.loraWidget;
+      const savedSize = syntax.computeSize;
+      this._restoreDisplay = () => {
+        const open = !!this.node.properties.tkShowSource;
+        syntax.options ||= {};
+        syntax.hidden = syntax.options.hidden = !open;
+        if (!open) syntax.computeSize = () => [0,-4];
+        else if (savedSize) syntax.computeSize = savedSize;
+        else delete syntax.computeSize;
+        for (const el of [syntax.element, syntax.inputEl]) if (el?.style) el.style.display = open ? "" : "none";
+        source.setAttribute("aria-pressed", String(open));
+        const grid = container.closest(".lg-node-widgets");
+        if (grid) grid.style.gridTemplateRows = open ? "auto minmax(0,1fr)" : "minmax(0,1fr)";
+        this.node.setDirtyCanvas?.(true,true);
+      };
+      source.onclick = () => {
+        this.node.properties.tkShowSource = !this.node.properties.tkShowSource;
+        this._restoreDisplay();
+        if (this.node.properties.tkShowSource) this._enhanceLoraInput();
+        this.node.graph?.change?.();
+      };
+      this._syncVisibility = () => {
+        const n = this.loras.filter(l => l.disabled).length;
+        const hide = !!this.node.properties.tkHideDisabled;
+        filter.textContent = (hide ? uiText("显示停用", "Show off") : uiText("隐藏停用", "Hide off")) + " (" + n + ")";
+        filter.hidden = !n;
+        source.textContent = uiText("<> 源码 ", "<> Source ") + (this.loras.length - n) + "/" + this.loras.length;
+        source.title = uiText("启用 / 总数 · 粘贴以来源开关为准，零权重标签默认停用", "Enabled / total · Paste follows source states, both weights zero defaults to off");
+        filter.setAttribute("aria-pressed", String(hide));
+        container.classList.toggle("tk-hide-off", hide);
+      };
+      filter.onclick = () => {
+        this.node.properties.tkHideDisabled = !this.node.properties.tkHideDisabled;
+        this._syncVisibility();
+        this.node.graph?.change?.();
+      };
 
       // 更新检查：版本号 + 提交/文件指纹；手动检查强制刷新，页面存续期间每 5 分钟复查。
       let updateInfo = null;
@@ -1282,7 +1437,7 @@ window.addEventListener("pagehide", () => loraImageNodes.clear(), { once: true }
       const triggerEl = document.createElement("div");
       triggerEl.className = "trigger-box";
 
-      container.append(toolbar, statusEl, listEl, listResizeEl, triggerEl);
+      container.append(toolbar, extras, statusEl, listEl, listResizeEl, triggerEl);
 
       verifyBtn.onclick = () => this._verify(statusEl, listEl, triggerEl);
       extractBtn.onclick = () => this._extractAllTriggerWords(listEl);
@@ -1310,6 +1465,7 @@ window.addEventListener("pagehide", () => loraImageNodes.clear(), { once: true }
       const dw = this.node.addDOMWidget("anima_batch_ui", "custom", container, { serialize: false });
       // 「输出触发词」原生 BOOLEAN 行由工具栏开关承载：就地隐藏，避免节点上多一行空控件
       this._hideNativeWidget(this.twWidget);
+      this._restoreDisplay();
       this._updateTwStatus();
       this.domSizeSync = installDOMWidgetSizeSync({
         node: this.node,
@@ -1317,7 +1473,7 @@ window.addEventListener("pagehide", () => loraImageNodes.clear(), { once: true }
         element: container,
         minHeight: 180,
         maxHeight: 1600,
-        initialContentHeight: Math.min(460, 72 + Math.max(1, this.loras.length) * 52),
+        initialContentHeight: Math.min(460, 72 + Math.max(1, this.loras.length) * 34),
       });
 
       // ComfyUI 新节点布局默认把两个 widget 网格行都设为 auto，节点被手动
@@ -1330,13 +1486,13 @@ window.addEventListener("pagehide", () => loraImageNodes.clear(), { once: true }
           if (attempt < 12) requestAnimationFrame(() => applyWidgetLayout(attempt + 1));
           return;
         }
-        widgetGrid.style.gridTemplateRows = "auto minmax(0, 1fr)";
+        this._restoreDisplay();
         widgetGrid.style.alignContent = "stretch";
       };
       applyWidgetLayout();
 
       // 让 lora_syntax 输入框多行/自适应高度
-      this._enhanceLoraInput();
+      if (this.node.properties.tkShowSource) this._enhanceLoraInput();
 
       // 自动同步面板「发送到 ComfyUI」的 LoRA：发送后 ≤5s 内节点即可看到，无需手动操作
       this._syncFromBridge(listEl, true);
@@ -1668,6 +1824,7 @@ window.addEventListener("pagehide", () => loraImageNodes.clear(), { once: true }
       if (listEl) {
         this._stackView ||= new LoraStackView(listEl, { icon: svgIcon, actions: this._stackActions() });
         this._stackView.update(this.loras);
+        this._syncVisibility?.();
       }
       this._syncBrowserStack?.(browserOptions);
     }
@@ -1853,7 +2010,7 @@ window.addEventListener("pagehide", () => loraImageNodes.clear(), { once: true }
       const readStoredHeight = () => {
         try {
           const value = Number(localStorage.getItem(storageKey()));
-          return Number.isFinite(value) ? Math.max(minHeight, Math.min(maxHeight, Math.round(value))) : 0;
+          return value && Number.isFinite(value) ? Math.max(minHeight, Math.min(maxHeight, Math.round(value))) : 0;
         } catch {
           return 0;
         }
@@ -1876,12 +2033,14 @@ window.addEventListener("pagehide", () => loraImageNodes.clear(), { once: true }
         return candidates.find((candidate) => /^(TEXTAREA|INPUT)$/.test(candidate.tagName) && candidate.isConnected && candidate.getClientRects().length > 0) || null;
       };
       const attempt = () => {
-        if (done) return;
+        if (done || this._disposed || !this.node.properties.tkShowSource) return;
         const w = this.loraWidget;
         if (!w) return;
         const el = findVisibleInput(w);
         if (!el) return;
         done = true;
+        if (el === this._loraInputElement) return;
+        this._loraInputResizeObserver?.disconnect();
         el.style.minHeight = `${minHeight}px`;
         el.style.maxHeight = `${maxHeight}px`;
         el.style.lineHeight = "1.45";
@@ -2431,12 +2590,17 @@ window.addEventListener("pagehide", () => loraImageNodes.clear(), { once: true }
       };
 
       // Query metadata only when a thumbnail becomes visible, sharing the canvas lookup cache.
+      const fallback = path => {
+        const name = path.split(/[\\/]/).pop().replace(/\.safetensors$/i, "");
+        const type = path.match(/moss|lokr|anima|sdxl|flux/i)?.[0] || name.slice(0, 2);
+        return '<span class="bm-img-fallback"><strong>' + esc(type.toUpperCase()) + '</strong><small>' + esc(name) + '</small></span>';
+      };
       const paintPreview = (host, path, urls) => {
         const [url, ...fallbacks] = [...new Set(urls.filter(Boolean))];
         if (!url) return;
         loraImageNodes.capture(host);
         const cache = url.startsWith("data:") ? "" : `data-cache-key="lora:${esc(path)}" data-file-version="${esc(url)}"`;
-        host.innerHTML = `<span class="bm-img-fallback">${svgIcon("image", 22)}</span><img class="bm-thumb-img" alt="" decoding="async" referrerpolicy="no-referrer" src="${esc(url)}" ${cache}>`;
+        host.innerHTML = fallback(path) + `<img class="bm-thumb-img" alt="" decoding="async" referrerpolicy="no-referrer" src="${esc(url)}" ${cache}>`;
         loraImageNodes.restore(host);
         const img = host.querySelector("img");
         if (img) img.onerror = () => { img.remove(); paintPreview(host, path, fallbacks); };
@@ -2565,8 +2729,11 @@ window.addEventListener("pagehide", () => loraImageNodes.clear(), { once: true }
         };
       };
 
-      const cardActions = () => `
+      const cardActions = (grid = false) => `
         <button class="bm-node-toggle" type="button"></button>
+        ${grid ? `
+          <button class="bm-view" type="button" title="${uiText("预览","Preview")}" aria-label="${uiText("预览","Preview")}">${svgIcon("image",13)}</button>
+          <button class="bm-copy" type="button" title="${uiText("复制触发词","Copy triggers")}" aria-label="${uiText("复制触发词","Copy triggers")}">${svgIcon("clipboard",13)}</button>` : ''}
         <button class="bm-catbtn" type="button" title="${uiText("分配分类", "Assign categories")}" aria-label="${uiText("分配分类", "Assign categories")}">${svgIcon("tag", 13)}</button>
         <button class="bm-csite" type="button" title="${uiText("打开 C 站页面", "Open Civitai")}" aria-label="${uiText("打开 C 站页面", "Open Civitai")}">${svgIcon("link", 13)}</button>`;
       const fileName = file => fileIndex.ref(file).replace(/\\/g, "/").split("/").at(-1);
@@ -2575,14 +2742,34 @@ window.addEventListener("pagehide", () => loraImageNodes.clear(), { once: true }
         card.className = "bm-card";
         card.style.cssText = `position:absolute;box-sizing:border-box;height:${CARD_H}px;cursor:pointer;`;
         card.innerHTML = `
-          <div class="bm-img"><span class="bm-img-fallback">${svgIcon("image", 24)}</span></div>
-          <div class="bm-card-actions">${cardActions()}</div>
+          <div class="bm-img">${fallback(fileName(l))}</div>
+          <div class="bm-card-actions">${cardActions(true)}</div>
           <div class="bm-card-info">
             <div class="bm-card-title"><div class="bm-mname">${esc(fileName(l))}</div><span class="bm-badge"></span></div>
             <div class="bm-meta"></div>
             <div class="bm-cattags"></div>
           </div>`;
         bindFile(card, l, card.querySelector(".bm-img"));
+        card.querySelector(".bm-copy").onclick = event => {
+          event.stopPropagation();
+          this._copyLoraWords(fileIndex.ref(l));
+        };
+        card.querySelector(".bm-view").onclick = async event => {
+          event.stopPropagation();
+          const urls = await this._previewLora(fileIndex.ref(l));
+          if (!card.isConnected) return;
+          if (!urls.some(Boolean)) return showToast(uiText("暂无预览图", "No preview available"));
+          const preview = document.createElement("dialog");
+          preview.className = "tk-cover-preview";
+          const image = new Image();
+          image.alt = fileName(l);
+          image.src = urls.find(Boolean);
+          preview.append(image);
+          preview.onclick = () => preview.close();
+          preview.onclose = () => preview.remove();
+          modal.append(preview);
+          preview.showModal();
+        };
         return card;
       };
 
