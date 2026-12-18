@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "sha256": "aef57e37b7b8884d832e88d77dfd975b71f621504f75ee4d8433e2a3d11201e3",
+  "sha256": "5e3355c9c06673a3be25a95ad37bfc38ce3592f7acdad9f9887f47de9586c6eb",
   "files": [
     {
       "path": "CHANGELOG.md",
-      "sha256": "1ff9bea5cf4aacd58eb2c5117ca108f8dfc960e25fa4df52e16cdfd2803adc97"
+      "sha256": "51e2b817f76c560b177159fb71637440776e157633eb247d920717fe38119b3e"
     },
     {
       "path": "integrations/pixiv-drop-bridge/core.js",
@@ -160,7 +160,7 @@
     },
     {
       "path": "panel/src/main.ts",
-      "sha256": "7cb72886c64315477812f8177b968bd4761955dcadae51ad39d3e36181dcd204"
+      "sha256": "dc6b31b97851dfcd40b1bd30bdd34735af5b59491c7dc634fbd0fc25c52fdd4a"
     },
     {
       "path": "panel/src/renderers/outputFolders.ts",
@@ -188,7 +188,7 @@
     },
     {
       "path": "panel/src/sections/CommandPalette.ts",
-      "sha256": "75ae6ee7b16f2ba7c3ade4fe1994ee77e58c35ff143eb56917eae1ebd14cc0d9"
+      "sha256": "303f3cd41795cc02c45f52f8a4672266e0a8aac9d023b9b968bd13ec0d27652b"
     },
     {
       "path": "panel/src/sections/downloadUrlModal.ts",
@@ -196,11 +196,11 @@
     },
     {
       "path": "panel/src/sections/LocalManager.ts",
-      "sha256": "f5fd39f609d6ead51057436e53091a55642ed6b61dd9d9bcba77769ca0f3b162"
+      "sha256": "f921143316b0dffb6b45f5fc6190407cb2000b92f5824beaa1153ec998c75be1"
     },
     {
       "path": "panel/src/sections/LoraExplorer.ts",
-      "sha256": "e45ae04842b05afa6eec19923e586361bfd8a5c4502dd3aff9609808335a9f32"
+      "sha256": "9e0b931ee79798da4c46a1aeaf8aa29e51f61b909e5b86b2796d160b704ce9a0"
     },
     {
       "path": "panel/src/sections/outputDragSelection.ts",
@@ -408,7 +408,7 @@
     },
     {
       "path": "panel/src/services/toolboxMenu.ts",
-      "sha256": "8dda641ca9a3f51c6bb04b7f11ba6854d9f03322c7792f7b0c3d72014dd5ff51"
+      "sha256": "3b16055ea78ff69224cf5172edd72b9877886e96df962a0ed2fece91003454ac"
     },
     {
       "path": "panel/src/services/toolkitTheme.ts",
@@ -515,6 +515,10 @@
       "sha256": "41e84b87c5df20f2b2c67dcc95cb4507202d7aa5c3df3f9a014eeeda08d0d27e"
     },
     {
+      "path": "panel/src/styles/studio.css",
+      "sha256": "fd45012c62ad340aef16fe117d187989e633cee260e372df2388faea69dcc127"
+    },
+    {
       "path": "panel/src/styles/toolbox-collection.css",
       "sha256": "ff3ecf97e77e0d9296e4149494a73143a7d90c3b5b2e7cd9c27cfd4aa1d00651"
     },
@@ -564,7 +568,7 @@
     },
     {
       "path": "VERSION",
-      "sha256": "8d5265d7f8be7dfc0dba0212bf1b16d32e418171a7d9f9202c3ff1f16fc5a268"
+      "sha256": "c92c1fcc194508ae22cd2d509061d9079a4d54eb789d10bff8d96023a0efe580"
     },
     {
       "path": "web/js/shared/image_node_cache.d.ts",
